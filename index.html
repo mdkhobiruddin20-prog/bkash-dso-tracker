@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="bn">
 <head>
@@ -29,7 +28,7 @@
     .dso-card.expired { border-left-color: #ff1744; }
     .wallet { font-weight: bold; font-size: 14px; }
     .time { font-size: 12px; color: #bbb; margin-top: 3px; }
-    #map { flex: 1; height: 100%; }
+    #map { flex: 1; height: 100%; background: #ddd; }
   </style>
 </head>
 <body>
@@ -64,7 +63,7 @@
   document.getElementById('start-date').value = today;
   document.getElementById('end-date').value = today;
 
-  // Google Maps লেয়ারসহ ম্যাপ চালু
+  // সোনারগাঁও, নারায়ণগঞ্জ সেন্টার করে Google Maps লেয়ার চালু
   const map = L.map('map').setView([23.65, 90.60], 13);
   L.tileLayer('https://{s}about:sanitized{x}&y={y}&z={z}', {
     maxZoom: 20,
@@ -76,9 +75,11 @@
 
   async function loadLiveMap() {
     try {
-      // ক্যাশ এড়াতে টাইমস্ট্যাম্প যুক্ত করা হয়েছে
       const res = await fetch(`data/live_today.json?t=${Date.now()}`);
-      if (!res.ok) return;
+      if (!res.ok) {
+        document.getElementById('dso-list').innerHTML = '<div style="padding:10px;color:#ff5252;">ডেটা ফাইল পাওয়া যায়নি। Actions রান করুন।</div>';
+        return;
+      }
       const data = await res.json();
 
       document.getElementById('cur-date').innerText = data.date || '-';
@@ -119,7 +120,6 @@
     }
   }
 
-  // Start Date থেকে End Date পর্যন্ত সব দিনের JSON ফাইল একত্র করে Excel তৈরি
   async function downloadExcelRange() {
     const startStr = document.getElementById('start-date').value;
     const endStr = document.getElementById('end-date').value;
@@ -152,7 +152,6 @@
       return alert("নির্বাচিত তারিখের মধ্যে কোনো ডেটা পাওয়া যায়নি!");
     }
 
-    // SheetJS দিয়ে আসল .xlsx ফাইল তৈরি (১১ ডিজিটের নম্বর টেক্সট হিসেবে সুরক্ষিত থাকবে)
     const worksheet = XLSX.utils.json_to_sheet(combinedRows);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "DSO_Report");
@@ -160,7 +159,7 @@
   }
 
   loadLiveMap();
-  setInterval(loadLiveMap, 30000); // প্রতি ৩০ সেকেন্ডে ম্যাপ রিফ্রেশ
+  setInterval(loadLiveMap, 30000);
 </script>
 </body>
 </html>
