@@ -1,1 +1,38 @@
 
+name: Live DSO Location Tracker
+
+on:
+  schedule:
+    - cron: '*/5 * * * *' # প্রতি ৫ মিনিট পর পর অটোমেটিক রান হবে
+  workflow_dispatch: # ম্যানুয়ালি রান করার বাটন
+
+permissions:
+  contents: write
+
+jobs:
+  fetch-locations:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: pip install requests
+
+      - name: Run Tracker Script
+        env:
+          BKASH_TOKEN: ${{ secrets.BKASH_TOKEN }}
+          BKASH_COOKIE: ${{ secrets.BKASH_COOKIE }}
+        run: python fetcher.py
+
+      - name: Commit and Push Updated Data
+        run: |
+          git config --global user.name "GitHub Action Bot"
+          git config --global user.email "action@github.com"
+          git add data/
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update DSO tracking data" && git push)
