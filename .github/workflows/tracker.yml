@@ -1,6 +1,9 @@
 name: Live DSO Location Tracker
 
 on:
+  push:
+    paths:
+      - 'config.json'
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
@@ -24,9 +27,6 @@ jobs:
         run: pip install requests geopy
 
       - name: Run Tracker Script
-        env:
-          BKASH_TOKEN: ${{ secrets.BKASH_TOKEN }}
-          BKASH_COOKIE: ${{ secrets.BKASH_COOKIE }}
         run: python fetcher.py
 
       - name: Commit and Push Updated Data
