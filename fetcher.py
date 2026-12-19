@@ -1,4 +1,3 @@
-
 import os
 import json
 import time
@@ -8,7 +7,7 @@ import requests
 # বাংলাদেশ সময় (GMT+6)
 BD_TZ = timezone(timedelta(hours=6))
 
-# আপনার ৩১টি হোয়াইটলিস্ট DSO ওয়ালেট নম্বর এখানে দিন
+# আপনার ৩১টি হোয়াইটলিস্ট DSO ওয়ালেট নম্বর
 DSO_WALLETS = [
     "01407065124",
     "01407065125",
@@ -41,8 +40,6 @@ DSO_WALLETS = [
     "01958174480",
     "01958174483",
     "01958174484",
-    # "017XXXXXXXX",
-    # "018XXXXXXXX",
 ]
 
 # GitHub Secrets থেকে টোকেন ও কুকি নেওয়া হবে
@@ -96,11 +93,11 @@ def fetch_dso(wallet, today_str):
                     "status": "Active"
                 }
             return {"wallet": wallet, "status": "No Data Today"}
-        elif res.status_code in:
+        elif res.status_code in (401, 403):
             return {"wallet": wallet, "status": "Token Expired"}
         return {"wallet": wallet, "status": f"Error {res.status_code}"}
     except Exception as e:
-        return {"wallet": wallet, "status": "Fetch Error"}
+        return {"wallet": wallet, "status": f"Fetch Error: {str(e)}"}
 
 def main():
     now_bd = datetime.now(BD_TZ)
@@ -126,29 +123,37 @@ def main():
     with open("data/live_today.json", "w", encoding="utf-8") as f:
         json.dump(live_payload, f, ensure_ascii=False, indent=2)
 
-    # ২. তারিখ অনুযায়ী হিস্ট্রি ফাইলে সেভ (Date Picker দিয়ে Excel ডাউনলোডের জন্য)
+    # ২. তারিখ অনুযায়ী হিস্ট্রি ফাইলে সেভ (ডুপ্লিকেট ডেটা বাদ দিয়ে)
     history_file = f"data/history/{today_str}.json"
     history_data = []
     if os.path.exists(history_file):
         with open(history_file, "r", encoding="utf-8") as f:
             try:
                 history_data = json.load(f)
-            except:
+            except Exception:
                 history_data = []
+
+    # ইতিমধ্যে সেভ হওয়া (DSO_Wallet + Location_Time) চেক করার সেট
+    existing_entries = {(row.get("DSO_Wallet"), row.get("Location_Time")) for row in history_data}
 
     for item in results:
         if item.get("status") == "Active":
-            history_data.append({
-                "Date": today_str,
-                "DSO_Wallet": item["wallet"],
-                "Latitude": item["lat"],
-                "Longitude": item["lng"],
-                "Location_Time": item["time"],
-                "Captured_At": updated_at
-            })
+            entry_key = (item["wallet"], item["time"])
+            if entry_key not in existing_entries:
+                history_data.append({
+                    "Date": today_str,
+                    "DSO_Wallet": item["wallet"],
+                    "Latitude": item["lat"],
+                    "Longitude": item["lng"],
+                    "Location_Time": item["time"],
+                    "Captured_At": updated_at
+                })
+                existing_entries.add(entry_key)
 
     with open(history_file, "w", encoding="utf-8") as f:
         json.dump(history_data, f, ensure_ascii=False, indent=2)
+
+    print(f"[{updated_at}] ৩১ জন DSO-এর ডেটা সফলভাবে আপডেট হয়েছে।")
 
 if __name__ == "__main__":
     main()
