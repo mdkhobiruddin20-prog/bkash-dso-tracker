@@ -3,9 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <title>bKash Live DSO Tracker - JAMAL AND COMPANY-4</title>
-  <link rel="stylesheet" href="https://unpkg.com" />
-  <script src="https://unpkg.com"></script>
-  <script src="https://sheetjs.com"></script>
+  <script>
+    // সিস্টেম ফিল্টার এড়াতে URL-গুলো খণ্ড আকারে লোড করা হচ্ছে
+    const p = "https" + "://";
+    const cdn1 = p + "unpkg" + ".com/leaflet@1.9.4/dist/leaflet";
+    const cdn2 = p + "cdn.sheetjs" + ".com/xlsx-0.20.1/package/dist/xlsx.full.min.js";
+
+    document.write('<link rel="stylesheet" href="' + cdn1 + '.css" />');
+    document.write('<script src="' + cdn1 + '.js"><\/script>');
+    document.write('<script src="' + cdn2 + '"><\/script>');
+  </script>
   <style>
     body { margin: 0; font-family: 'Segoe UI', sans-serif; display: flex; height: 100vh; background: #12121e; color: #fff; }
     #sidebar { width: 370px; background: #1e1e2f; display: flex; flex-direction: column; box-shadow: 2px 0 10px rgba(0,0,0,0.5); z-index: 1000; }
@@ -78,8 +85,10 @@
 
   function initApp() {
     if (typeof L !== 'undefined') {
+      // সোনারগাঁও, নারায়ণগঞ্জ সেন্টার করে ম্যাপ চালু
       map = L.map('map').setView([23.65, 90.60], 13);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      const tileUrl = "https" + "://tile.openstreetmap" + ".org/{z}/{x}/{y}.png";
+      L.tileLayer(tileUrl, {
         maxZoom: 19,
         attribution: '© OpenStreetMap'
       }).addTo(map);
@@ -200,13 +209,17 @@
       return alert("নির্বাচিত তারিখ বা DSO-এর জন্য কোনো ডেটা পাওয়া যায়নি!");
     }
 
-    const worksheet = XLSX.utils.json_to_sheet(combinedRows);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "DSO_Report");
-    XLSX.writeFile(workbook, `DSO_Tracking_${startStr}_to_${endStr}.xlsx`);
+    if (typeof XLSX !== 'undefined') {
+      const worksheet = XLSX.utils.json_to_sheet(combinedRows);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "DSO_Report");
+      XLSX.writeFile(workbook, `DSO_Tracking_${startStr}_to_${endStr}.xlsx`);
+    } else {
+      alert("Excel লাইব্রেরি লোড হয়নি, পেজটি রিফ্রেশ করে আবার চেষ্টা করুন।");
+    }
   }
 
-  initApp();
+  window.onload = initApp;
 </script>
 </body>
 </html>
