@@ -4,47 +4,27 @@ import time
 from datetime import datetime, timezone, timedelta
 import requests
 
-# বাংলাদেশ সময় (GMT+6)
 BD_TZ = timezone(timedelta(hours=6))
 
-# আপনার ৩১টি হোয়াইটলিস্ট DSO ওয়ালেট নম্বর
 DSO_WALLETS = [
-    "01407065124",
-    "01407065125",
-    "01407065126",
-    "01407065127",
-    "01885968249",
-    "01885968250",
-    "01885968251",
-    "01885968252",
-    "01885968253",
-    "01885968254",
-    "01885968255",
-    "01885968256",
-    "01885968257",
-    "01885968258",
-    "01885968259",
-    "01885968260",
-    "01885968261",
-    "01885968271",
-    "01885968275",
-    "01885968276",
-    "01885968277",
-    "01885968278",
-    "01885968281",
-    "01885968282",
-    "01885968286",
-    "01885968287",
-    "01885968295",
-    "01885968297",
-    "01958174480",
-    "01958174483",
-    "01958174484",
+    "01407065124", "01407065125", "01407065126", "01407065127",
+    "01885968249", "01885968250", "01885968251", "01885968252",
+    "01885968253", "01885968254", "01885968255", "01885968256",
+    "01885968257", "01885968258", "01885968259", "01885968260",
+    "01885968261", "01885968271", "01885968275", "01885968276",
+    "01885968277", "01885968278", "01885968281", "01885968282",
+    "01885968286", "01885968287", "01885968295", "01885968297",
+    "01958174480", "01958174483", "01958174484"
 ]
 
-# GitHub Secrets থেকে টোকেন ও কুকি নেওয়া হবে
-BEARER_TOKEN = os.environ.get("BKASH_TOKEN", "").strip()
-COOKIE_STRING = os.environ.get("BKASH_COOKIE", "").strip()
+def load_credentials():
+    if os.path.exists("config.json"):
+        with open("config.json", "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+            return cfg.get("BKASH_TOKEN", "").strip(), cfg.get("BKASH_COOKIE", "").strip()
+    return os.environ.get("BKASH_TOKEN", "").strip(), os.environ.get("BKASH_COOKIE", "").strip()
+
+BEARER_TOKEN, COOKIE_STRING = load_credentials()
 
 def get_headers():
     return {
@@ -93,7 +73,7 @@ def fetch_dso(wallet, today_str):
                     "status": "Active"
                 }
             return {"wallet": wallet, "status": "No Data Today"}
-        elif res.status_code in (401, 403):
+        elif res.status_code == 401 or res.status_code == 403:
             return {"wallet": wallet, "status": "Token Expired"}
         return {"wallet": wallet, "status": f"Error {res.status_code}"}
     except Exception as e:
@@ -114,7 +94,6 @@ def main():
         results.append(info)
         time.sleep(0.2)
 
-    # ১. আজকের লাইভ ডেটা সেভ (দিন বদলালে অটোমেটিক নতুন দিনের ডেটা ওভাররাইট হবে)
     live_payload = {
         "date": today_str,
         "last_updated": updated_at,
@@ -123,7 +102,6 @@ def main():
     with open("data/live_today.json", "w", encoding="utf-8") as f:
         json.dump(live_payload, f, ensure_ascii=False, indent=2)
 
-    # ২. তারিখ অনুযায়ী হিস্ট্রি ফাইলে সেভ (ডুপ্লিকেট ডেটা বাদ দিয়ে)
     history_file = f"data/history/{today_str}.json"
     history_data = []
     if os.path.exists(history_file):
@@ -133,7 +111,6 @@ def main():
             except Exception:
                 history_data = []
 
-    # ইতিমধ্যে সেভ হওয়া (DSO_Wallet + Location_Time) চেক করার সেট
     existing_entries = {(row.get("DSO_Wallet"), row.get("Location_Time")) for row in history_data}
 
     for item in results:
@@ -153,7 +130,7 @@ def main():
     with open(history_file, "w", encoding="utf-8") as f:
         json.dump(history_data, f, ensure_ascii=False, indent=2)
 
-    print(f"[{updated_at}] ৩১ জন DSO-এর ডেটা সফলভাবে আপডেট হয়েছে।")
+    print(f"[{updated_at}] Update completed.")
 
 if __name__ == "__main__":
     main()
