@@ -1,4 +1,4 @@
 {
-  "BKASH_TOKEN": "আপনার_Bearer_Token_এখানে_দিন",
-  "BKASH_COOKIE": "আপনার_Cookie_String_এখানে_দিন"
+  "BKASH_TOKEN": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "BKASH_COOKIE": "_gcl_au=...; connect.sid=..."
 }
