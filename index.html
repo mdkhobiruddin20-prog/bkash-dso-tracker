@@ -115,7 +115,7 @@
         listDiv.appendChild(card);
       });
     } catch (e) {
-      console.error("ডেটা লোড এরর:", e);
+      document.getElementById('dso-list').innerHTML = '<div style="padding:10px;color:#ff5252;">এরর: ' + e.message + '</div>';
     }
   }
 
