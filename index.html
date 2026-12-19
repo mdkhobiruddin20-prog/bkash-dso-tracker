@@ -3,9 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <title>bKash Live DSO Tracker - JAMAL AND COMPANY-4</title>
-  <link rel="stylesheet" href="https://unpkg.com" />
-  <script src="https://unpkg.com"></script>
-  <script src="https://sheetjs.com"></script>
+  <!-- Leaflet CSS & JS (Cloudflare CDN) -->
+  <link rel="stylesheet" href="https://cloudflare.com" />
+  <script src="https://cloudflare.com"></script>
+  <!-- SheetJS for Excel Export -->
+  <script src="https://cloudflare.com"></script>
   <style>
     body { margin: 0; font-family: 'Segoe UI', sans-serif; display: flex; height: 100vh; background: #12121e; color: #fff; }
     #sidebar { width: 370px; background: #1e1e2f; display: flex; flex-direction: column; box-shadow: 2px 0 10px rgba(0,0,0,0.5); z-index: 1000; }
@@ -15,15 +17,16 @@
     .box { padding: 12px; border-bottom: 1px solid #333; background: #252538; }
     .box-title { font-size: 13px; font-weight: bold; color: #ff60a8; margin-bottom: 8px; }
     .row { display: flex; gap: 6px; margin-bottom: 8px; }
-    input[type="date"] {
-      flex: 1; padding: 7px; border-radius: 4px; border: 1px solid #444; background: #151522; color: #fff; font-size: 12px;
+    input[type="date"], select {
+      flex: 1; padding: 8px; border-radius: 4px; border: 1px solid #444; background: #151522; color: #fff; font-size: 12px; width: 100%;
     }
     .btn-excel {
       background: #00c853; color: #fff; width: 100%; padding: 9px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 12px;
     }
     .btn-excel:hover { background: #009624; }
     #dso-list { flex: 1; overflow-y: auto; padding: 10px; }
-    .dso-card { background: #2a2a40; padding: 10px; margin-bottom: 8px; border-radius: 6px; cursor: pointer; border-left: 4px solid #777; }
+    .dso-card { background: #2a2a40; padding: 10px; margin-bottom: 8px; border-radius: 6px; cursor: pointer; border-left: 4px solid #777; transition: 0.2s; }
+    .dso-card:hover { background: #363652; }
     .dso-card.active { border-left-color: #00e676; }
     .dso-card.expired { border-left-color: #ff1744; }
     .wallet { font-weight: bold; font-size: 14px; }
@@ -43,7 +46,7 @@
     <span>আপডেট: <b id="last-upd">-</b></span>
   </div>
 
-  <!-- Date Picker & Multi-Day Excel Export -->
+  <!-- Date Picker & Excel Download -->
   <div class="box">
     <div class="box-title">📅 তারিখ অনুযায়ী Excel রিপোর্ট ডাউনলোড</div>
     <div class="row">
@@ -51,6 +54,14 @@
       <input type="date" id="end-date" title="শেষ তারিখ">
     </div>
     <button class="btn-excel" id="dl-btn" onclick="downloadExcelRange()">📥 Excel ফাইল ডাউনলোড করুন (.xlsx)</button>
+  </div>
+
+  <!-- DSO Wallet Select করার ঘর -->
+  <div class="box">
+    <div class="box-title">🔍 DSO ওয়ালেট নির্বাচন করুন</div>
+    <select id="dso-selector" onchange="filterOrZoomDso()">
+      <option value="ALL">সকল DSO (৩১ জন)</option>
+    </select>
   </div>
 
   <div id="dso-list">লোড হচ্ছে...</div>
@@ -65,12 +76,13 @@
 
   // সোনারগাঁও, নারায়ণগঞ্জ সেন্টার করে ম্যাপ চালু
   const map = L.map('map').setView([23.65, 90.60], 13);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  L.tileLayer('https://openstreetmap.org{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '© OpenStreetMap'
   }).addTo(map);
 
   let markers = {};
+  let allDsosData = [];
 
   async function loadLiveMap() {
     try {
@@ -80,48 +92,82 @@
         return;
       }
       const data = await res.json();
+      allDsosData = data.dsos || [];
 
       document.getElementById('cur-date').innerText = data.date || '-';
       document.getElementById('last-upd').innerText = data.last_updated || '-';
 
-      const listDiv = document.getElementById('dso-list');
-      listDiv.innerHTML = '';
+      // ড্রপডাউন অপশন আপডেট (একবার পপুলেট হবে)
+      const selector = document.getElementById('dso-selector');
+      if (selector.options.length === 1 && allDsosData.length > 0) {
+        allDsosData.forEach(d => {
+          const opt = document.createElement('option');
+          opt.value = d.wallet;
+          opt.innerText = `${d.wallet} (${d.status})`;
+          selector.appendChild(opt);
+        });
+      }
 
-      (data.dsos || []).forEach(dso => {
-        const isActive = dso.status === 'Active';
-        const isExpired = dso.status === 'Token Expired';
-
-        const card = document.createElement('div');
-        card.className = 'dso-card ' + (isActive ? 'active' : (isExpired ? 'expired' : ''));
-        card.innerHTML = `
-          <div class="wallet">${dso.wallet}</div>
-          <div class="time">${isActive ? 'সর্বশেষ: ' + dso.time : 'স্ট্যাটাস: ' + dso.status}</div>
-        `;
-
-        if (isActive && dso.lat && dso.lng) {
-          card.onclick = () => {
-            map.setView([dso.lat, dso.lng], 16);
-            if (markers[dso.wallet]) markers[dso.wallet].openPopup();
-          };
-
-          if (markers[dso.wallet]) {
-            markers[dso.wallet].setLatLng([dso.lat, dso.lng]);
-            markers[dso.wallet].setPopupContent(`<b>DSO: ${dso.wallet}</b><br>সময়: ${dso.time}`);
-          } else {
-            markers[dso.wallet] = L.marker([dso.lat, dso.lng]).addTo(map)
-              .bindPopup(`<b>DSO: ${dso.wallet}</b><br>সময়: ${dso.time}`);
-          }
-        }
-        listDiv.appendChild(card);
-      });
+      renderDsoListAndMarkers();
     } catch (e) {
       document.getElementById('dso-list').innerHTML = '<div style="padding:10px;color:#ff5252;">এরর: ' + e.message + '</div>';
+    }
+  }
+
+  function renderDsoListAndMarkers() {
+    const selectedWallet = document.getElementById('dso-selector').value;
+    const listDiv = document.getElementById('dso-list');
+    listDiv.innerHTML = '';
+
+    allDsosData.forEach(dso => {
+      if (selectedWallet !== 'ALL' && dso.wallet !== selectedWallet) return;
+
+      const isActive = dso.status === 'Active';
+      const isExpired = dso.status === 'Token Expired';
+
+      const card = document.createElement('div');
+      card.className = 'dso-card ' + (isActive ? 'active' : (isExpired ? 'expired' : ''));
+      card.innerHTML = `
+        <div class="wallet">${dso.wallet}</div>
+        <div class="time">${isActive ? 'সর্বশেষ: ' + dso.time : 'স্ট্যাটাস: ' + dso.status}</div>
+      `;
+
+      if (isActive && dso.lat && dso.lng) {
+        card.onclick = () => {
+          map.setView([dso.lat, dso.lng], 16);
+          if (markers[dso.wallet]) markers[dso.wallet].openPopup();
+        };
+
+        if (markers[dso.wallet]) {
+          markers[dso.wallet].setLatLng([dso.lat, dso.lng]);
+          markers[dso.wallet].setPopupContent(`<b>DSO: ${dso.wallet}</b><br>সময়: ${dso.time}`);
+        } else {
+          markers[dso.wallet] = L.marker([dso.lat, dso.lng]).addTo(map)
+            .bindPopup(`<b>DSO: ${dso.wallet}</b><br>সময়: ${dso.time}`);
+        }
+      }
+      listDiv.appendChild(card);
+    });
+  }
+
+  function filterOrZoomDso() {
+    const selectedWallet = document.getElementById('dso-selector').value;
+    renderDsoListAndMarkers();
+
+    if (selectedWallet !== 'ALL') {
+      const target = allDsosData.find(d => d.wallet === selectedWallet);
+      if (target && target.status === 'Active' && target.lat && target.lng) {
+        map.setView([target.lat, target.lng], 16);
+        if (markers[target.wallet]) markers[target.wallet].openPopup();
+      }
     }
   }
 
   async function downloadExcelRange() {
     const startStr = document.getElementById('start-date').value;
     const endStr = document.getElementById('end-date').value;
+    const selectedWallet = document.getElementById('dso-selector').value;
+
     if (!startStr || !endStr) return alert("শুরুর এবং শেষের তারিখ নির্বাচন করুন।");
 
     const btn = document.getElementById('dl-btn');
@@ -137,7 +183,10 @@
       try {
         const res = await fetch(`data/history/${dateStr}.json?t=${Date.now()}`);
         if (res.ok) {
-          const dayRows = await res.json();
+          let dayRows = await res.json();
+          if (selectedWallet !== 'ALL') {
+            dayRows = dayRows.filter(r => r.DSO_Wallet === selectedWallet);
+          }
           combinedRows = combinedRows.concat(dayRows);
         }
       } catch (e) {}
@@ -148,7 +197,7 @@
     btn.disabled = false;
 
     if (combinedRows.length === 0) {
-      return alert("নির্বাচিত তারিখের মধ্যে কোনো ডেটা পাওয়া যায়নি!");
+      return alert("নির্বাচিত তারিখ বা DSO-এর জন্য কোনো ডেটা পাওয়া যায়নি!");
     }
 
     const worksheet = XLSX.utils.json_to_sheet(combinedRows);
