@@ -1,331 +1,571 @@
-import os
-import json
-import math
-import requests
-from datetime import datetime, timezone, timedelta
+(function () {
+  try {
+    if (document.getElementById("bkash-geo-pro-panel")) {
+      document.getElementById("bkash-geo-pro-panel").style.display = "block";
+      return;
+    }
 
-BST = timezone(timedelta(hours=6))
-KEYCLOAK_URL = "https://" + "keycloak.bkash" + ".com/realms/geoportal/protocol/openid-connect/token"
-GEO_BASE = "https://" + "geo.bkash" + ".com"
+    let capturedToken = "";
+    let capturedEmail = "";
 
-def normalize_wallet(w):
-    s = str(w or "").strip()
-    return s[2:] if (s.startswith("880") and len(s) == 13) else s
-
-def get_distance_meters(lat1, lon1, lat2, lon2):
-    R = 6371000.0
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp = math.radians(lat2 - lat1)
-    dl = math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-
-def get_nearest_agent(lat, lon, agent_list):
-    if not agent_list:
-        return "N/A", "N/A", "Unknown Area", 0.0
-    closest, min_dist = None, float("inf")
-    for ag in agent_list:
-        coords = (ag.get("geometry") or {}).get("coordinates")
-        if isinstance(coords, list) and len(coords) >= 2:
-            d = get_distance_meters(lat, lon, coords[1], coords[0])
-            if d < min_dist:
-                min_dist, closest = d, ag
-    if closest:
-        w = normalize_wallet(closest.get("agents", "N/A"))
-        s = closest.get("agent_shop_name", "N/A")
-        addr = f"{closest.get('shop_address', '')}, {closest.get('thana', '')}".strip(", ") or "Unknown Area"
-        return w, s, addr, round(min_dist, 1)
-    return "N/A", "N/A", "Unknown Area", 0.0
-
-def get_fresh_access_token():
-    ref_token = os.environ.get("BKASH_REFRESH_TOKEN", "").strip()
-    direct_token = os.environ.get("BKASH_ACCESS_TOKEN", "").strip()
-    if ref_token:
-        try:
-            r = requests.post(
-                KEYCLOAK_URL,
-                data={
-                    "grant_type": "refresh_token",
-                    "client_id": "geoportal-fe-client",
-                    "refresh_token": ref_token
-                },
-                headers={"origin": GEO_BASE, "referer": GEO_BASE + "/"},
-                timeout=30
-            )
-            data = r.json()
-            if "access_token" in data:
-                return f"Bearer {data['access_token']}"
-        except Exception as e:
-            print("Keycloak refresh warning:", e)
-    if direct_token:
-        return direct_token if direct_token.startswith("Bearer ") else f"Bearer {direct_token}"
-    return ""
-
-def fetch_dynamic_dsos(headers, cfg):
-    manual_dsos = [normalize_wallet(w) for w in cfg.get("dso_wallets", []) if str(w).strip()]
-    if manual_dsos:
-        return sorted(list(set(manual_dsos)))
-
-    dh_name = str(cfg.get("dh_name", "")).strip()
-    user_email = str(cfg.get("user_email", "")).strip()
-    user_role = str(cfg.get("user_role", "ROLE_DM")).strip()
-
-    if not dh_name and user_email:
-        rst_query = """
-        mutation GetRstMapping($u: String!, $r: String!) {
-          RstMapping: hasura_get_rstmapping(args: { user_email: $u, user_role: $r }) {
-            area distributor region
+    function handleCapturedAuth(authHeader, bodyStr) {
+      if (authHeader && authHeader.includes("eyJ")) {
+        const m = authHeader.match(/eyJ[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+/);
+        if (m && m[0] !== capturedToken) {
+          capturedToken = m[0];
+          const inp = document.getElementById("bgp-token");
+          if (inp) {
+            inp.value = capturedToken;
+            if (window.bgpAutoInit) window.bgpAutoInit();
           }
         }
-        """
-        try:
-            r = requests.post(
-                GEO_BASE + "/gql/v1/graphql",
-                headers=headers,
-                json={"query": rst_query, "variables": {"u": user_email, "r": user_role}},
-                timeout=30
-            ).json()
-            mappings = (r.get("data") or {}).get("RstMapping") or []
-            if mappings:
-                dh_name = mappings[0].get("distributor", "")
-                cfg["dh_name"] = dh_name
-                if mappings[0].get("region"):
-                    cfg["region"] = mappings[0]["region"]
-                if mappings[0].get("area"):
-                    cfg["area"] = mappings[0]["area"]
-        except Exception as e:
-            print("Mapping lookup warning:", e)
-
-    dso_query = """
-    query GetDsoList($distributor: String) {
-      pgdata: agent_data(distinct_on: new_bsa, where: {distributor: {_ilike: $distributor}}, order_by: {new_bsa: asc}) {
-        name: new_bsa
+      }
+      if (bodyStr && typeof bodyStr === "string" && bodyStr.includes("@")) {
+        const em = bodyStr.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+        if (em) capturedEmail = em[0];
       }
     }
-    """
-    try:
-        res = requests.post(
-            GEO_BASE + "/gql/v1/graphql",
-            headers=headers,
-            json={"query": dso_query, "variables": {"distributor": f"%{dh_name}%" if dh_name else "%%"}},
-            timeout=30
-        ).json()
-        rows = (res.get("data") or {}).get("pgdata") or []
-        dynamic_list = sorted(list({normalize_wallet(r.get("name")) for r in rows if r.get("name")}))
-        print(f"Auto-detected {len(dynamic_list)} active DSO wallets for {dh_name}")
-        return dynamic_list
-    except Exception as e:
-        print("Dynamic DSO fetch error:", e)
-        return []
-def main():
-    with open("config.json", "r", encoding="utf-8") as f:
-        cfg = json.load(f)
 
-    token = get_fresh_access_token()
-    if not token:
-        print("No valid token found in environment variables.")
-        return
+    const origFetch = window.fetch;
+    window.fetch = async function (...args) {
+      try {
+        const opts = args[1] || {};
+        const h = opts.headers || {};
+        const auth = h.authorization || h.Authorization || (h.get && h.get("authorization"));
+        handleCapturedAuth(auth, opts.body);
+      } catch (e) {}
+      return origFetch.apply(this, args);
+    };
 
-    now_bst = datetime.now(BST)
-    target_date = os.environ.get("TARGET_DATE", "").strip() or now_bst.strftime("%Y-%m-%d")
-    radius_m = int(cfg.get("shop_radius_meters", 100))
-    min_move_m = int(cfg.get("min_move_meters", 15))
-    work_km = float(cfg.get("working_route_km", 1.0))
+    const origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+    XMLHttpRequest.prototype.setRequestHeader = function (k, v) {
+      try {
+        if (k && k.toLowerCase() === "authorization") handleCapturedAuth(v, "");
+      } catch (e) {}
+      return origSetHeader.apply(this, arguments);
+    };
 
-    headers = {
-        "accept": "application/json, text/plain, */*",
-        "authorization": token,
-        "content-type": "application/json",
-        "origin": GEO_BASE,
-        "referer": GEO_BASE + "/geo-sales"
+    if (!window.XLSX) {
+      const xlsxScript = document.createElement("script");
+      xlsxScript.src = "https://" + "cdn.sheetjs" + ".com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+      document.head.appendChild(xlsxScript);
+    }
+    const panel = document.createElement("div");
+    panel.id = "bkash-geo-pro-panel";
+    panel.style.cssText = "position:fixed;top:12px;right:12px;width:820px;max-width:95vw;max-height:94vh;overflow-y:auto;background:#170912;color:#f8e8f0;z-index:999999;padding:18px;border-radius:12px;box-shadow:0 12px 40px rgba(226,19,110,0.45);border:2px solid #E2136E;font-family:'Segoe UI',sans-serif;font-size:13px;";
+
+    const yesterday = new Date(Date.now() - 86400000).toISOString().split("T")[0];
+
+    panel.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;background:#E2136E;padding:10px 14px;border-radius:8px;margin-bottom:12px;">
+        <strong style="color:#ffffff;font-size:15px;">⚡ bKash Master Geo & Events Extractor (All 4 APIs)</strong>
+        <button id="bgp-close" style="background:#ffffff;color:#E2136E;border:none;padding:4px 10px;border-radius:5px;font-weight:bold;cursor:pointer;">✕ Hide</button>
+      </div>
+
+      <div style="background:#26101d;padding:10px;border-radius:7px;margin-bottom:10px;border:1px solid #4a1c36;">
+        <label style="display:block;margin-bottom:5px;color:#ffd1e3;cursor:pointer;"><input type="radio" name="bgp-mode" value="hourly" style="accent-color:#E2136E;"> RA / DSO Wise Hourly & Daily Summary</label>
+        <label style="display:block;margin-bottom:5px;color:#ff9ec4;cursor:pointer;"><input type="radio" name="bgp-mode" value="agent_minute" style="accent-color:#E2136E;"> All Agents, Minute Log, Events & Master Database</label>
+        <label style="display:block;color:#ffffff;font-weight:bold;cursor:pointer;"><input type="radio" name="bgp-mode" value="both" checked style="accent-color:#E2136E;"> Everything (All Reports + All 4 APIs Complete Data)</label>
+      </div>
+
+      <div style="background:#26101d;padding:10px;border-radius:7px;margin-bottom:10px;border:1px solid #4a1c36;">
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="text" id="bgp-token" placeholder="Select a DSO or type in Search box to auto-fill token..." style="flex:1;background:#12060e;border:1px solid #6b244b;color:#fff;padding:7px;border-radius:5px;" />
+          <button id="bgp-reload" style="background:#E2136E;color:#ffffff;border:none;padding:7px 14px;border-radius:5px;font-weight:bold;cursor:pointer;">🔄 Sync DSOs</button>
+        </div>
+      </div>
+
+      <div style="background:#26101d;padding:10px;border-radius:7px;margin-bottom:10px;border:1px solid #4a1c36;display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;">
+        <div><label style="font-size:11px;color:#e2b6cb;">From Date:</label><input type="date" id="bgp-from" value="${yesterday}" style="width:100%;background:#12060e;border:1px solid #6b244b;color:#fff;padding:6px;border-radius:5px;" /></div>
+        <div><label style="font-size:11px;color:#e2b6cb;">To Date:</label><input type="date" id="bgp-to" value="${yesterday}" style="width:100%;background:#12060e;border:1px solid #6b244b;color:#fff;padding:6px;border-radius:5px;" /></div>
+        <div><label style="font-size:11px;color:#ff85b3;font-weight:bold;">Shop Radius (Meters):</label><input type="number" id="bgp-radius" value="100" min="1" style="width:100%;background:#12060e;border:1px solid #E2136E;color:#fff;padding:6px;border-radius:5px;font-weight:bold;" /></div>
+        <div><label style="font-size:11px;color:#ff85b3;font-weight:bold;">Min Move (Meters):</label><input type="number" id="bgp-minmove" value="15" min="0" style="width:100%;background:#12060e;border:1px solid #E2136E;color:#fff;padding:6px;border-radius:5px;font-weight:bold;" /></div>
+      </div>
+
+      <div style="background:#26101d;padding:10px;border-radius:7px;margin-bottom:10px;border:1px solid #4a1c36;display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+        <div><label style="font-size:11px;color:#e2b6cb;">Region:</label><input type="text" id="bgp-reg" style="width:100%;background:#12060e;border:1px solid #6b244b;color:#fff;padding:6px;border-radius:5px;" /></div>
+        <div><label style="font-size:11px;color:#e2b6cb;">Area:</label><input type="text" id="bgp-area" style="width:100%;background:#12060e;border:1px solid #6b244b;color:#fff;padding:6px;border-radius:5px;" /></div>
+        <div><label style="font-size:11px;color:#e2b6cb;">DH Name:</label><input type="text" id="bgp-dh" style="width:100%;background:#12060e;border:1px solid #6b244b;color:#fff;padding:6px;border-radius:5px;" /></div>
+      </div>
+
+      <div style="background:#26101d;padding:10px;border-radius:7px;margin-bottom:10px;border:1px solid #4a1c36;">
+        <label style="font-size:11px;color:#e2b6cb;display:block;margin-bottom:4px;">RA / DSO Wallets (Auto-detected from Server):</label>
+        <textarea id="bgp-dsos" rows="3" style="width:100%;background:#12060e;border:1px solid #6b244b;color:#fff;padding:6px;border-radius:5px;">${localStorage.getItem("bgp_saved_dsos") || ""}</textarea>
+      </div>
+
+      <button id="bgp-start" style="width:100%;background:#E2136E;color:#ffffff;border:none;padding:11px;border-radius:7px;font-weight:bold;font-size:14px;cursor:pointer;margin-bottom:10px;">EXTRACT MAX DATA & EXPORT EXCEL</button>
+
+      <div id="bgp-log" style="background:#0f050b;color:#ff85b3;font-family:Consolas,monospace;font-size:11px;height:160px;overflow-y:auto;padding:8px;border-radius:6px;white-space:pre-wrap;border:1px solid #59203d;">Initializing...\n</div>
+    `;
+
+    document.body.appendChild(panel);
+    document.getElementById("bgp-close").onclick = () => (panel.style.display = "none");
+    function log(msg) {
+      const box = document.getElementById("bgp-log");
+      box.textContent += msg;
+      box.scrollTop = box.scrollHeight;
     }
 
-    active_dsos = fetch_dynamic_dsos(headers, cfg)
-    if not active_dsos:
-        print("No DSO wallets found to process.")
-        return
+    function normalizeWallet(w) {
+      const s = String(w || "").trim();
+      return s.startsWith("880") && s.length === 13 ? s.slice(2) : s;
+    }
 
-    tracking_query = """
-    query GetDsoTrackingIndividual($dso: String!, $from: Timestamp!, $to: Timestamp!) {
-      data:GetDsoTrackingIndividual(dso: $dso, from: $from, to: $to) {
-        agentData { agents agent_shop_name shop_address thana geometry }
-        trackingData { dso_wallet longitude latitude location_time_bst:location_time }
+    function readPortalScreenInfo() {
+      const lines = document.body.innerText.split("\n").map(s => s.trim()).filter(Boolean);
+      const getVal = (label) => {
+        const idx = lines.findIndex(l => l === label || l.startsWith(label));
+        return idx !== -1 && lines[idx + 1] && !lines[idx + 1].endsWith(":") ? lines[idx + 1] : "";
+      };
+      const reg = getVal("Region:");
+      const area = getVal("Area:");
+      const dh = getVal("Distributor:");
+      if (reg && !document.getElementById("bgp-reg").value) document.getElementById("bgp-reg").value = reg;
+      if (area && !document.getElementById("bgp-area").value) document.getElementById("bgp-area").value = area;
+      if (dh && !document.getElementById("bgp-dh").value) document.getElementById("bgp-dh").value = dh;
+
+      if (!capturedEmail) {
+        const em = document.body.innerText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+        if (em) capturedEmail = em[0];
       }
     }
-    """
 
-    event_query = """
-    query GetDsoEventData($dso: String!, $eventType: String!, $from: String!, $to: String!) {
-      data: GetDsoEventData(dso: $dso, eventType: $eventType, from: $from, to: $to) {
-        dso_wallet longitude latitude event_type location_time trx_wallet
+    async function callGeoApi(path, payload, retry = true) {
+      const token = document.getElementById("bgp-token").value.trim();
+      const apiBase = "https://" + "geo.bkash" + ".com";
+      try {
+        const res = await origFetch(apiBase + path, {
+          method: "POST",
+          headers: {
+            "accept": "application/json, text/plain, */*",
+            "authorization": token.startsWith("Bearer ") ? token : `Bearer ${token}`,
+            "content-type": "application/json"
+          },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+
+        if (retry && (res.status === 401 || JSON.stringify(data).includes("Token Expired"))) {
+          log("Token expired (5-min limit). Auto-refreshing from portal...\n");
+          const oldToken = token;
+          const searchInp = document.querySelector('input[placeholder*="Search"]');
+          if (searchInp) {
+            searchInp.focus();
+            searchInp.value = "01" + Math.floor(Math.random() * 9);
+            searchInp.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          for (let i = 0; i < 20; i++) {
+            await new Promise(r => setTimeout(r, 500));
+            const newTok = document.getElementById("bgp-token").value.trim();
+            if (newTok && newTok !== oldToken) {
+              log("Fresh token captured! Resuming export...\n");
+              return await callGeoApi(path, payload, false);
+            }
+          }
+        }
+        return data;
+      } catch (e) {
+        return { error: e.message };
       }
     }
-    """
 
-    daily_summary, hourly_report, all_agents_summary = [], [], []
-    master_agents, agent_visits = {}, {}
+    async function discoverSchemaFields(path, keyword, defaults) {
+      const introspectionQuery = `query IntrospectFields { __schema { types { name fields { name type { name kind ofType { name kind } } } } } }`;
+      const res = await callGeoApi(path, { query: introspectionQuery });
+      const types = res?.data?.__schema?.types || [];
+      if (!types.length) return defaults;
 
-    for dso_str in active_dsos:
-        ev_count, prox_count = 0, 0
+      const found = new Set(defaults);
+      for (const t of types) {
+        const tName = (t.name || "").toLowerCase();
+        if (tName.includes(keyword)) {
+          for (const f of t.fields || []) {
+            const kind = f?.type?.kind;
+            if (kind === "SCALAR" || kind === "NON_NULL" || f.name === "geometry" || f.name === "geom") {
+              found.add(f.name);
+            }
+          }
+        }
+      }
+      return Array.from(found);
+    }
+    window.bgpAutoInit = async function () {
+      readPortalScreenInfo();
+      const token = document.getElementById("bgp-token").value.trim();
+      if (!token) {
+        log("Ready! Now select a DSO from left dropdown or type in Search box once...\n");
+        return;
+      }
 
-        try:
-            er = requests.post(
-                GEO_BASE + "/api/getDsoEvent",
-                headers=headers,
-                json={"query": event_query, "variables": {"dso": dso_str, "eventType": "ALL", "from": f"{target_date} 00:00", "to": f"{target_date} 23:59"}},
-                timeout=30
-            ).json()
-            ev_list = (er.get("data") or {}).get("data") or []
-            if isinstance(ev_list, list):
-                ev_count = len(ev_list)
-        except Exception:
-            pass
+      let dhName = document.getElementById("bgp-dh").value.trim();
 
-        try:
-            pr = requests.post(
-                GEO_BASE + "/api/geo-bmw/v1/events/filter-by-proximity",
-                headers=headers,
-                json={"dso": dso_str, "eventType": "ALL", "from": f"{target_date} 00:00", "to": f"{target_date} 23:59", "proximity": radius_m},
-                timeout=30
-            ).json()
-            if isinstance(pr, list):
-                prox_count = len(pr)
-            elif isinstance(pr, dict):
-                for k in ["data", "events", "result", "items"]:
-                    if isinstance(pr.get(k), list):
-                        prox_count = len(pr[k])
-                        break
-        except Exception:
-            pass
+      if (capturedEmail && !dhName) {
+        for (const role of ["ROLE_DM", "ROLE_TM", "ROLE_ACM", "ROLE_SM"]) {
+          const rst = await callGeoApi("/gql/v1/graphql", {
+            query: `mutation GetRstMapping($u: String!, $r: String!) { RstMapping: hasura_get_rstmapping(args: { user_email: $u, user_role: $r }) { area distributor region } }`,
+            variables: { u: capturedEmail, r: role }
+          });
+          const list = rst?.data?.RstMapping || [];
+          if (list.length > 0) {
+            if (list[0].region) document.getElementById("bgp-reg").value = list[0].region;
+            if (list[0].area) document.getElementById("bgp-area").value = list[0].area;
+            if (list[0].distributor) {
+              dhName = list[0].distributor;
+              document.getElementById("bgp-dh").value = dhName;
+            }
+            break;
+          }
+        }
+      }
 
-        try:
-            tr = requests.post(
-                GEO_BASE + "/api/getDsoTracking",
-                headers=headers,
-                json={"query": tracking_query, "variables": {"dso": dso_str, "from": f"{target_date} 00:00", "to": f"{target_date} 23:59"}},
-                timeout=40
-            ).json()
-        except Exception as e:
-            print(f"Tracking error for {dso_str}:", e)
-            continue
+      log(`Fetching active DSO wallets for "${dhName || "House"}"...\n`);
+      const gqlRes = await callGeoApi("/gql/v1/graphql", {
+        query: `query GetDsoList($distributor: String) { pgdata: agent_data(distinct_on: new_bsa, where: {distributor: {_ilike: $distributor}}, order_by: {new_bsa: asc}) { name: new_bsa } }`,
+        variables: { distributor: dhName ? `%${dhName}%` : "%%" }
+      });
+      const rows = gqlRes?.data?.pgdata || [];
+      if (rows.length > 0) {
+        const dsos = [...new Set(rows.map(r => normalizeWallet(r.name)).filter(Boolean))].sort();
+        document.getElementById("bgp-dsos").value = dsos.join(", ");
+        localStorage.setItem("bgp_saved_dsos", dsos.join(", "));
+        log(`Success! Auto-loaded ${dsos.length} active DSO wallets.\n`);
+      } else {
+        log("No DSOs returned. Check DH Name or click Sync DSOs.\n");
+      }
+    };
 
-        data_block = (tr.get("data") or {}).get("data") or {}
-        tracking_list = data_block.get("trackingData") or []
-        agent_list = data_block.get("agentData") or []
+    document.getElementById("bgp-reload").onclick = () => window.bgpAutoInit();
+    function getDistanceMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = x => (x * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
 
-        for ag in agent_list:
-            aw = normalize_wallet(ag.get("agents", ""))
-            if aw and aw not in master_agents:
-                c = (ag.get("geometry") or {}).get("coordinates")
-                master_agents[aw] = {
-                    "shop": ag.get("agent_shop_name", "N/A"),
-                    "addr": f"{ag.get('shop_address', '')}, {ag.get('thana', '')}".strip(", "),
-                    "assigned_dso": dso_str,
-                    "lat": c[1] if isinstance(c, list) and len(c) >= 2 else None,
-                    "lon": c[0] if isinstance(c, list) and len(c) >= 2 else None
+    function getNearestAgent(lat, lon, agentList) {
+      if (!agentList || !agentList.length) return ["N/A", "N/A", "Unknown Area", 0.0];
+      let closest = null, minDist = Infinity;
+      for (const ag of agentList) {
+        const c = ag?.geometry?.coordinates;
+        if (Array.isArray(c) && c.length >= 2) {
+          const d = getDistanceMeters(lat, lon, c[1], c[0]);
+          if (d < minDist) { minDist = d; closest = ag; }
+        }
+      }
+      if (closest) {
+        const w = normalizeWallet(closest.agents || "N/A");
+        const s = closest.agent_shop_name || "N/A";
+        const a = `${closest.shop_address || ""}, ${closest.thana || ""}`.replace(/^,\s*|,\s*$/g, "") || "Unknown Area";
+        return [w, s, a, Math.round(minDist * 10) / 10];
+      }
+      return ["N/A", "N/A", "Unknown Area", 0.0];
+    }
+
+    function getDateRange(s, e) {
+      const list = [];
+      let cur = new Date(s), end = new Date(e);
+      while (cur <= end) {
+        list.push(cur.toISOString().split("T")[0]);
+        cur.setDate(cur.getDate() + 1);
+      }
+      return list;
+    }
+
+    function formatTime12h(dt) {
+      return new Date(dt).toLocaleString("en-US", {
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true
+      });
+    }
+
+    function formatOnlyTime12h(dt) {
+      return new Date(dt).toLocaleTimeString("en-US", {
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true
+      });
+    }
+    document.getElementById("bgp-start").onclick = async function () {
+      const fromDate = document.getElementById("bgp-from").value;
+      const toDate = document.getElementById("bgp-to").value;
+      const token = document.getElementById("bgp-token").value.trim();
+      const dsoRaw = document.getElementById("bgp-dsos").value.trim();
+      const mode = document.querySelector('input[name="bgp-mode"]:checked').value;
+      const reg = document.getElementById("bgp-reg").value.trim() || "N/A";
+      const area = document.getElementById("bgp-area").value.trim() || "N/A";
+      const dh = document.getElementById("bgp-dh").value.trim() || "N/A";
+      const radiusM = parseInt(document.getElementById("bgp-radius").value, 10) || 100;
+      const minMoveM = parseInt(document.getElementById("bgp-minmove").value, 10) || 15;
+
+      if (!token) return alert("Token missing! Select a DSO or type in portal Search box first.");
+      if (!fromDate || !toDate || fromDate > toDate) return alert("Invalid date range!");
+      if (!dsoRaw) return alert("No DSO wallets found!");
+      if (!window.XLSX) return alert("Excel library loading, please wait 2 seconds and click again.");
+
+      localStorage.setItem("bgp_saved_dsos", dsoRaw);
+      const dateList = getDateRange(fromDate, toDate);
+      const dsoList = dsoRaw.split(/[,\s\n]+/).map(x => x.trim()).filter(Boolean);
+
+      const btn = document.getElementById("bgp-start");
+      btn.disabled = true;
+      btn.textContent = "EXTRACTING ALL 4 APIs...";
+      document.getElementById("bgp-log").textContent = "";
+
+      const mapPrefix = "https://" + "www.google" + ".com/maps?q=";
+      const dailySummaryData = [], hourlyData = [], minuteData = [], allAgentsReport = [];
+      const dsoEventsData = [], proximityEventsData = [], masterHouseAgents = [];
+
+      try {
+        log("Scanning servers for all available schema fields...\n");
+        const agentFields = await discoverSchemaFields("/api/getDsoTracking", "agent", ["agents", "agent_shop_name", "shop_address", "thana", "geometry"]);
+        const trackFields = await discoverSchemaFields("/api/getDsoTracking", "track", ["dso_wallet", "longitude", "latitude", "location_time"]);
+        const eventFields = await discoverSchemaFields("/api/getDsoEvent", "event", ["dso_wallet", "longitude", "latitude", "event_type", "location_time", "trx_wallet", "location_provider", "loc_flag", "loc_status"]);
+
+        if (mode === "agent_minute" || mode === "both") {
+          let apFields = await discoverSchemaFields("/gql/v1/graphql", "agent_position", ["agents", "agent_shop_name", "shop_address", "dso", "distributor", "ma_area", "ma_region", "thana", "district", "division", "image_path"]);
+          apFields = apFields.filter(f => f !== "geom" && f !== "geometry");
+          log(`Fetching Master House Agents for ${dh}...\n`);
+          const gqlRes = await callGeoApi("/gql/v1/graphql", {
+            query: `query GetAllHouseAgents($dh: String!) { pgdata: agent_position(where: {distributor: {_eq: $dh}}) { ${apFields.join(" ")} geometry: geom } }`,
+            variables: { dh }
+          });
+          const pgList = gqlRes?.data?.pgdata || [];
+          if (Array.isArray(pgList)) {
+            for (const ag of pgList) {
+              const c = ag?.geometry?.coordinates;
+              const [alon, alat] = Array.isArray(c) && c.length >= 2 ? c : [null, null];
+              const rowAg = {
+                "Agent Wallet": normalizeWallet(ag.agents || ""),
+                "Shop Name": ag.agent_shop_name || "",
+                "DSO Wallet": normalizeWallet(ag.dso || ""),
+                "Address": ag.shop_address || "",
+                "Thana": ag.thana || "",
+                "District": ag.district || "",
+                "Division": ag.division || "",
+                "Latitude": alat,
+                "Longitude": alon,
+                "Map Link": alat && alon ? `${mapPrefix}${alat},${alon}` : "-"
+              };
+              for (const [k, v] of Object.entries(ag)) {
+                if (!["agents", "agent_shop_name", "dso", "shop_address", "thana", "district", "division", "geometry"].includes(k)) {
+                  rowAg[`DB_${k}`] = v;
                 }
+              }
+              masterHouseAgents.push(rowAg);
+            }
+            log(`Master House Agents Extracted: ${masterHouseAgents.length}\n` + "-".repeat(45) + "\n");
+          }
+        }
+        const agentFieldsStr = agentFields.join(" ");
+        const trackFieldsStr = trackFields.filter(f => f !== "location_time").join(" ") + " location_time_bst:location_time";
+        const eventFieldsStr = eventFields.join(" ");
 
-        if not tracking_list:
-            daily_summary.append({
-                "Date": target_date, "DH Name": cfg["dh_name"], "RA / DSO Wallet": dso_str,
-                "Status": "Offline", "First Active": "-", "Last Active": "-",
-                "Total Distance (KM)": 0.0, "Shops Visited": 0,
-                "Total Events": ev_count, "Proximity Events": prox_count, "Idle Mins": 0
-            })
-            continue
-        tracking_list.sort(key=lambda x: x["location_time_bst"])
-        total_km, idle_mins = 0.0, 0
-        shops_visited = set()
+        const trackingQuery = `query GetDsoTrackingIndividual($dso: String!, $from: Timestamp!, $to: Timestamp!) { data:GetDsoTrackingIndividual(dso: $dso, from: $from, to: $to) { agentData { ${agentFieldsStr} } trackingData { ${trackFieldsStr} } } }`;
+        const eventQuery = `query GetDsoEventData($dso: String!, $eventType: String!, $from: String!, $to: String!) { data: GetDsoEventData(dso: $dso, eventType: $eventType, from: $from, to: $to) { ${eventFieldsStr} } }`;
 
-        for i in range(1, len(tracking_list)):
-            d_step = get_distance_meters(
-                tracking_list[i-1]["latitude"], tracking_list[i-1]["longitude"],
-                tracking_list[i]["latitude"], tracking_list[i]["longitude"]
-            )
-            if d_step >= min_move_m:
-                total_km += d_step / 1000.0
-            else:
-                idle_mins += 1
+        for (const targetDate of dateList) {
+          log(`\n[Date: ${targetDate}]\n`);
+          const masterAgents = {}, agentVisits = {};
 
-        for row in tracking_list:
-            aw, shop, addr, dist_m = get_nearest_agent(row["latitude"], row["longitude"], agent_list)
-            if aw != "N/A" and dist_m <= radius_m:
-                shops_visited.add(aw)
-                if aw not in agent_visits:
-                    agent_visits[aw] = {"dso": dso_str, "first_time": row["location_time_bst"], "mins": 1}
-                else:
-                    agent_visits[aw]["mins"] += 1
+          for (const dso of dsoList) {
+            let dsoEvCount = 0, proxEvCount = 0;
 
-        for h in range(8, 20):
-            h_rows = [r for r in tracking_list if datetime.fromisoformat(r["location_time_bst"]).hour == h]
-            slot = f"{h:02d}:00 - {h+1:02d}:00"
-            if not h_rows:
-                hourly_report.append({
-                    "Date": target_date, "RA / DSO Wallet": dso_str, "Time Slot": slot,
-                    "Status": "Offline", "Route Report": "Offline", "Distance (KM)": 0.0,
-                    "Start Area": "-", "End Area": "-", "Nearest Agent Shop (End)": "-"
-                })
-                continue
-            hm = 0.0
-            for i in range(1, len(h_rows)):
-                ds = get_distance_meters(h_rows[i-1]["latitude"], h_rows[i-1]["longitude"], h_rows[i]["latitude"], h_rows[i]["longitude"])
-                if ds >= min_move_m:
-                    hm += ds
-            dkm = round(hm / 1000.0, 2)
-            r_stat = "Working In Route" if dkm >= work_km else "Idle In Route"
-            _, _, s_area, _ = get_nearest_agent(h_rows[0]["latitude"], h_rows[0]["longitude"], agent_list)
-            aw, ashop, e_area, dm = get_nearest_agent(h_rows[-1]["latitude"], h_rows[-1]["longitude"], agent_list)
-            hourly_report.append({
-                "Date": target_date, "RA / DSO Wallet": dso_str, "Time Slot": slot,
-                "Status": "Active", "Route Report": r_stat, "Distance (KM)": dkm,
-                "Start Area": s_area, "End Area": e_area,
-                "Nearest Agent Shop (End)": f"{ashop} ({aw}) - {int(dm)}m away"
-            })
+            if (mode === "agent_minute" || mode === "both") {
+              const evRes = await callGeoApi("/api/getDsoEvent", {
+                query: eventQuery,
+                variables: { dso: String(dso), eventType: "ALL", from: `${targetDate} 00:00`, to: `${targetDate} 23:59` }
+              });
+              const gqlEvents = evRes?.data?.data || [];
+              if (Array.isArray(gqlEvents)) {
+                for (const ev of gqlEvents) {
+                  const rowEv = { "Date": targetDate, "Region": reg, "Area": area, "DH Name": dh, "RA / DSO Wallet": String(dso) };
+                  for (const [k, v] of Object.entries(ev)) {
+                    rowEv[k] = (k === "dso_wallet" || k === "trx_wallet") ? normalizeWallet(v) : v;
+                  }
+                  if (ev.latitude && ev.longitude) rowEv["Google Maps Link"] = `${mapPrefix}${ev.latitude},${ev.longitude}`;
+                  dsoEventsData.push(rowEv);
+                  dsoEvCount++;
+                }
+              }
 
-        last_pt = tracking_list[-1]
-        daily_summary.append({
-            "Date": target_date, "DH Name": cfg["dh_name"], "RA / DSO Wallet": dso_str,
-            "Status": "Active",
-            "First Active": tracking_list[0]["location_time_bst"].split("T")[-1][:8],
-            "Last Active": last_pt["location_time_bst"].split("T")[-1][:8],
-            "Total Distance (KM)": round(total_km, 2),
-            "Shops Visited": len(shops_visited),
-            "Total Events": ev_count,
-            "Proximity Events": prox_count,
-            "Idle Mins": idle_mins,
-            "Last Lat": last_pt["latitude"],
-            "Last Lon": last_pt["longitude"]
-        })
+              const proxRes = await callGeoApi("/api/geo-bmw/v1/events/filter-by-proximity", {
+                dso: String(dso), eventType: "ALL", from: `${targetDate} 00:00`, to: `${targetDate} 23:59`, proximity: radiusM
+              });
+              let proxList = Array.isArray(proxRes) ? proxRes : (proxRes?.data || proxRes?.events || proxRes?.result || proxRes?.items || proxRes?.records || []);
+              if (!Array.isArray(proxList) && typeof proxList === "object") {
+                proxList = proxList.events || proxList.items || proxList.records || proxList.list || [];
+              }
+              if (Array.isArray(proxList)) {
+                for (const ev of proxList) {
+                  const rowP = { "Date": targetDate, "Region": reg, "Area": area, "DH Name": dh, "RA / DSO Wallet": String(dso), "Proximity Radius (m)": radiusM };
+                  for (const [k, v] of Object.entries(ev)) {
+                    rowP[k] = (typeof v === "object" && v !== null) ? JSON.stringify(v) : v;
+                  }
+                  proximityEventsData.push(rowP);
+                  proxEvCount++;
+                }
+              }
+            }
 
-    for aw, info in master_agents.items():
-        v = agent_visits.get(aw)
-        all_agents_summary.append({
-            "Date": target_date, "Agent Wallet": aw, "Agent Shop Name": info["shop"],
-            "Address / Thana": info["addr"], "Assigned DSO": info["assigned_dso"],
-            "Visit Status": "Visited" if v else "Not Visited",
-            "Visited By DSO": v["dso"] if v else "-",
-            "First Visit Time": v["first_time"] if v else "-",
-            "Total Stay (Minutes)": v["mins"] if v else 0,
-            "Latitude": info["lat"], "Longitude": info["lon"]
-        })
+            const resJson = await callGeoApi("/api/getDsoTracking", {
+              query: trackingQuery,
+              variables: { dso: String(dso), from: `${targetDate} 00:00`, to: `${targetDate} 23:59` }
+            });
 
-    output = {
-        "updated_at_bst": now_bst.strftime("%Y-%m-%d %I:%M:%S %p"),
-        "date": target_date,
-        "region": cfg["region"],
-        "area": cfg["area"],
-        "dh_name": cfg["dh_name"],
-        "daily_summary": daily_summary,
-        "hourly_report": hourly_report,
-        "all_agents_summary": all_agents_summary
-    }
+            if (resJson.errors) {
+              log(`Error [${targetDate} | ${dso}]: ${JSON.stringify(resJson.errors)}\n`);
+              continue;
+            }
 
-    os.makedirs("data/history", exist_ok=True)
-    with open("data/live_today.json", "w", encoding="utf-8") as f:
-        json.dump(output, f, ensure_ascii=False, indent=2)
-    with open(f"data/history/{target_date}.json", "w", encoding="utf-8") as f:
-        json.dump(output, f, ensure_ascii=False, indent=2)
-    print(f"Successfully updated data for {target_date}")
+            const data = resJson?.data?.data || {};
+            const trackingList = data.trackingData || [];
+            const agentList = data.agentData || [];
 
-if __name__ == "__main__":
-    main()
+            for (const ag of agentList) {
+              const w = normalizeWallet(ag.agents || "");
+              if (w && !masterAgents[w]) {
+                const c = ag?.geometry?.coordinates;
+                const extra = {};
+                for (const [k, v] of Object.entries(ag)) {
+                  if (!["agents", "agent_shop_name", "shop_address", "thana", "geometry"].includes(k)) extra[k] = v;
+                }
+                masterAgents[w] = {
+                  shop: ag.agent_shop_name || "N/A",
+                  addr: `${ag.shop_address || ""}, ${ag.thana || ""}`.replace(/^,\s*|,\s*$/g, ""),
+                  assigned_dso: String(dso),
+                  lat: Array.isArray(c) ? c[1] : null,
+                  lon: Array.isArray(c) ? c[0] : null,
+                  raw_extra: extra
+                };
+              }
+            }
+
+            if (!trackingList.length) {
+              log(`No tracking [${targetDate} | ${dso}] (Events: ${dsoEvCount}, Prox: ${proxEvCount})\n`);
+              continue;
+            }
+
+            trackingList.sort((a, b) => new Date(a.location_time_bst) - new Date(b.location_time_bst));
+
+            let totalDayKm = 0.0, idleMinutes = 0;
+            const uniqueShopsVisited = new Set();
+            for (let i = 1; i < trackingList.length; i++) {
+              const stepDist = getDistanceMeters(trackingList[i - 1].latitude, trackingList[i - 1].longitude, trackingList[i].latitude, trackingList[i].longitude);
+              if (stepDist >= minMoveM) totalDayKm += stepDist / 1000.0;
+              else idleMinutes++;
+            }
+            const firstPing = formatOnlyTime12h(trackingList[0].location_time_bst);
+            const lastPing = formatOnlyTime12h(trackingList[trackingList.length - 1].location_time_bst);
+            if (mode === "hourly" || mode === "both") {
+              for (let h = 8; h < 20; h++) {
+                const rows = trackingList.filter(r => new Date(r.location_time_bst).getHours() === h);
+                const slot = `${String(h).padStart(2, "0")}:00 - ${String(h + 1).padStart(2, "0")}:00`;
+                if (!rows.length) {
+                  hourlyData.push({ "Date": targetDate, "Region": reg, "Area": area, "DH Name": dh, "RA / DSO Wallet": String(dso), "Time Slot": slot, "Status": "Offline", "Route Report": "Offline", "Distance (KM)": 0.0, "Start Area": "-", "End Area": "-", "Nearest Agent Shop (End)": "-" });
+                  continue;
+                }
+                let m = 0;
+                for (let i = 1; i < rows.length; i++) {
+                  const dStep = getDistanceMeters(rows[i - 1].latitude, rows[i - 1].longitude, rows[i].latitude, rows[i].longitude);
+                  if (dStep >= minMoveM) m += dStep;
+                }
+                const distKm = Math.round((m / 1000) * 100) / 100;
+                const routeStatus = distKm >= 1.0 ? "Working In Route" : "Idle In Route";
+                const [, , sArea] = getNearestAgent(rows[0].latitude, rows[0].longitude, agentList);
+                const [aWal, aShop, eArea, distM] = getNearestAgent(rows[rows.length - 1].latitude, rows[rows.length - 1].longitude, agentList);
+                hourlyData.push({ "Date": targetDate, "Region": reg, "Area": area, "DH Name": dh, "RA / DSO Wallet": String(dso), "Time Slot": slot, "Status": "Active", "Route Report": routeStatus, "Distance (KM)": distKm, "Start Area": sArea, "End Area": eArea, "Nearest Agent Shop (End)": `${aShop} (${aWal}) - ${Math.round(distM)}m away` });
+              }
+            }
+
+            for (const row of trackingList) {
+              const exactTime = formatTime12h(row.location_time_bst);
+              const [aWal, aShop, addr, distM] = getNearestAgent(row.latitude, row.longitude, agentList);
+              const inShop = aWal !== "N/A" && distM <= radiusM;
+              if (inShop) {
+                uniqueShopsVisited.add(aWal);
+                if (!agentVisits[aWal]) agentVisits[aWal] = { dso: String(dso), first_time: exactTime, mins: 1 };
+                else agentVisits[aWal].mins += 1;
+              }
+              if (mode === "agent_minute" || mode === "both") {
+                const logEntry = {
+                  "Date": targetDate, "Date & Time": exactTime, "Region": reg, "Area": area, "DH Name": dh,
+                  "RA / DSO Wallet": String(dso), "Nearest Agent Wallet": aWal, "Agent Shop Name": aShop,
+                  "Distance (Meters)": distM, "Visit Status": inShop ? `In Shop (<${radiusM}m)` : "On Route / Outside",
+                  "Area / Address": addr, "Latitude": row.latitude, "Longitude": row.longitude,
+                  "Google Maps Link": `${mapPrefix}${row.latitude},${row.longitude}`
+                };
+                for (const [k, v] of Object.entries(row)) {
+                  if (!["dso_wallet", "latitude", "longitude", "location_time_bst"].includes(k)) logEntry[`API_${k}`] = v;
+                }
+                minuteData.push(logEntry);
+              }
+            }
+
+            dailySummaryData.push({
+              "Date": targetDate, "Region": reg, "Area": area, "DH Name": dh, "RA / DSO Wallet": String(dso),
+              "First Active Time": firstPing, "Last Active Time": lastPing, "Total GPS Pings": trackingList.length,
+              "Total Distance (KM)": Math.round(totalDayKm * 100) / 100,
+              [`Unique Shops Visited (<${radiusM}m)`]: uniqueShopsVisited.size,
+              "Total DSO Events": dsoEvCount, "Total Proximity Events": proxEvCount,
+              "Approx Idle Time (Mins)": idleMinutes
+            });
+
+            log(`Done [${targetDate} | ${dso}] -> ${Math.round(totalDayKm * 100) / 100} KM, ${uniqueShopsVisited.size} Shops, ${dsoEvCount} Events, ${proxEvCount} Prox\n`);
+          }
+
+          if (mode === "agent_minute" || mode === "both") {
+            for (const [agWal, info] of Object.entries(masterAgents)) {
+              const v = agentVisits[agWal];
+              const agEntry = {
+                "Date": targetDate, "Region": reg, "Area": area, "DH Name": dh, "Agent Wallet": agWal,
+                "Agent Shop Name": info.shop, "Address / Thana": info.addr, "Assigned DSO": info.assigned_dso,
+                "Visit Status": v ? "Visited" : "Not Visited", "Visited By DSO": v ? v.dso : "-",
+                "First Visit Time": v ? v.first_time : "-", "Total Stay (Minutes)": v ? v.mins : 0,
+                "Latitude": info.lat, "Longitude": info.lon,
+                "Shop Map Link": info.lat && info.lon ? `${mapPrefix}${info.lat},${info.lon}` : "-"
+              };
+              for (const [k, vExtra] of Object.entries(info.raw_extra || {})) agEntry[`API_${k}`] = vExtra;
+              allAgentsReport.push(agEntry);
+            }
+          }
+        }
+
+        const tag = dateList.length > 1 ? `${dateList[0]}_to_${dateList[dateList.length - 1]}` : dateList[0];
+        const ts = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
+        const savedFiles = [];
+
+        if (hourlyData.length || dailySummaryData.length) {
+          const wb = XLSX.utils.book_new();
+          if (dailySummaryData.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dailySummaryData), "DSO_Daily_Summary");
+          if (hourlyData.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hourlyData), "RA_Hourly_Report");
+          const fName = `RA_Summary_Hourly_${tag}_${ts}.xlsx`;
+          XLSX.writeFile(wb, fName);
+          savedFiles.push(fName);
+        }
+
+        if (allAgentsReport.length || minuteData.length || dsoEventsData.length || proximityEventsData.length || masterHouseAgents.length) {
+          const wb = XLSX.utils.book_new();
+          if (masterHouseAgents.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(masterHouseAgents), "Master_House_Agents");
+          if (allAgentsReport.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allAgentsReport), "All_Agents_Summary");
+          if (dsoEventsData.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dsoEventsData), "DSO_All_Events");
+          if (proximityEventsData.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(proximityEventsData), "DSO_Proximity_Events");
+          if (minuteData.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(minuteData), "Minute_By_Minute_Log");
+          const fName = `All_Agents_Master_Log_${tag}_${ts}.xlsx`;
+          XLSX.writeFile(wb, fName);
+          savedFiles.push(fName);
+        }
+
+        log(savedFiles.length ? `\nSuccess! Exported:\n${savedFiles.join("\n")}\n` : "\nNo data found.\n");
+      } catch (e) {
+        log(`\nError: ${e.message}\n`);
+      }
+
+      btn.disabled = false;
+      btn.textContent = "EXTRACT MAX DATA & EXPORT EXCEL";
+    };
+
+    window.bgpAutoInit();
+  } catch (globalErr) {
+    alert("Tracker Init Error: " + globalErr.message);
+  }
+})();
