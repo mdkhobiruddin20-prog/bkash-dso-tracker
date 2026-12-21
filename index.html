@@ -1,225 +1,189 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>bKash Live DSO Tracker - JAMAL AND COMPANY-4</title>
-  <script>
-    // সিস্টেম ফিল্টার এড়াতে URL-গুলো খণ্ড আকারে লোড করা হচ্ছে
-    const p = "https" + "://";
-    const cdn1 = p + "unpkg" + ".com/leaflet@1.9.4/dist/leaflet";
-    const cdn2 = p + "cdn.sheetjs" + ".com/xlsx-0.20.1/package/dist/xlsx.full.min.js";
-
-    document.write('<link rel="stylesheet" href="' + cdn1 + '.css" />');
-    document.write('<script src="' + cdn1 + '.js"><\/script>');
-    document.write('<script src="' + cdn2 + '"><\/script>');
-  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>bKash DSO Live Tracker & Analytics Dashboard</title>
+  <link rel="stylesheet" href="https://unpkg.com" />
+  <script src="https://unpkg.com"></script>
+  <script src="https://sheetjs.com"></script>
   <style>
-    body { margin: 0; font-family: 'Segoe UI', sans-serif; display: flex; height: 100vh; background: #12121e; color: #fff; }
-    #sidebar { width: 370px; background: #1e1e2f; display: flex; flex-direction: column; box-shadow: 2px 0 10px rgba(0,0,0,0.5); z-index: 1000; }
-    .header { background: #e2136e; padding: 14px; text-align: center; }
-    .header h2 { margin: 0; font-size: 17px; }
-    .meta { font-size: 12px; background: #151522; padding: 8px 15px; display: flex; justify-content: space-between; border-bottom: 1px solid #333; }
-    .box { padding: 12px; border-bottom: 1px solid #333; background: #252538; }
-    .box-title { font-size: 13px; font-weight: bold; color: #ff60a8; margin-bottom: 8px; }
-    .row { display: flex; gap: 6px; margin-bottom: 8px; }
-    input[type="date"], select {
-      flex: 1; padding: 8px; border-radius: 4px; border: 1px solid #444; background: #151522; color: #fff; font-size: 12px; width: 100%;
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { background: #140810; color: #f8e8f0; margin: 0; padding: 20px; }
+    .container { max-width: 1200px; margin: auto; }
+    .header {
+      background: #E2136E; padding: 16px 22px; border-radius: 10px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
     }
-    .btn-excel {
-      background: #00c853; color: #fff; width: 100%; padding: 9px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 12px;
+    .header h2 { margin: 0; color: #fff; font-size: 20px; }
+    .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 16px 0; }
+    input[type="date"], select, input[type="text"] {
+      background: #210e1a; border: 1px solid #6b244b; color: #fff; padding: 8px 12px; border-radius: 6px;
     }
-    .btn-excel:hover { background: #009624; }
-    #dso-list { flex: 1; overflow-y: auto; padding: 10px; }
-    .dso-card { background: #2a2a40; padding: 10px; margin-bottom: 8px; border-radius: 6px; cursor: pointer; border-left: 4px solid #777; transition: 0.2s; }
-    .dso-card:hover { background: #363652; }
-    .dso-card.active { border-left-color: #00e676; }
-    .dso-card.expired { border-left-color: #ff1744; }
-    .wallet { font-weight: bold; font-size: 14px; }
-    .time { font-size: 12px; color: #bbb; margin-top: 3px; }
-    #map { flex: 1; height: 100%; background: #ddd; position: relative; }
+    .btn {
+      background: #E2136E; color: #fff; border: none; padding: 9px 18px;
+      border-radius: 6px; font-weight: bold; cursor: pointer;
+    }
+    .btn:hover { background: #c10f5c; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .kpi-card {
+      background: #210e1a; border: 1px solid #4a1c36; border-left: 4px solid #E2136E;
+      padding: 15px; border-radius: 8px;
+    }
+    .kpi-card small { color: #e2b6cb; font-size: 12px; }
+    .kpi-card h3 { margin: 6px 0 0; font-size: 22px; color: #ff85b3; }
+    #map { height: 340px; border-radius: 10px; border: 2px solid #4a1c36; margin-bottom: 18px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    .tab-btn {
+      background: #26101d; color: #ffd1e3; border: 1px solid #4a1c36;
+      padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold;
+    }
+    .tab-btn.active { background: #E2136E; color: #fff; border-color: #E2136E; }
+    .table-wrap { overflow-x: auto; background: #210e1a; border-radius: 8px; border: 1px solid #4a1c36; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 10px; text-align: left; border-bottom: 1px solid #361529; white-space: nowrap; }
+    th { background: #2d1222; color: #ff85b3; }
+    .badge-ok { background: #164e32; color: #6ee7b7; padding: 3px 8px; border-radius: 4px; font-weight: bold; }
+    .badge-warn { background: #5c1d36; color: #ff85b3; padding: 3px 8px; border-radius: 4px; font-weight: bold; }
   </style>
 </head>
 <body>
-
-<div id="sidebar">
-  <div class="header">
-    <h2>JAMAL AND COMPANY-4</h2>
-    <small>GitHub Cloud লাইভ DSO মনিটরিং</small>
-  </div>
-  <div class="meta">
-    <span>তারিখ: <b id="cur-date">-</b></span>
-    <span>আপডেট: <b id="last-upd">-</b></span>
-  </div>
-
-  <!-- Date Picker & Excel Download -->
-  <div class="box">
-    <div class="box-title">📅 তারিখ অনুযায়ী Excel রিপোর্ট ডাউনলোড</div>
-    <div class="row">
-      <input type="date" id="start-date" title="শুরুর তারিখ">
-      <input type="date" id="end-date" title="শেষ তারিখ">
+  <div class="container">
+    <div class="header">
+      <div>
+        <h2 id="dhTitle">bKash DSO Live Tracker Dashboard</h2>
+        <small id="lastUpdated" style="color:#ffd1e3;">Loading live data...</small>
+      </div>
+      <button class="btn" style="background:#fff; color:#E2136E;" onclick="exportToExcel()">📥 Export Full Excel</button>
     </div>
-    <button class="btn-excel" id="dl-btn" onclick="downloadExcelRange()">📥 Excel ফাইল ডাউনলোড করুন (.xlsx)</button>
+
+    <div class="controls">
+      <input type="date" id="datePicker" onchange="loadHistoryDate(this.value)" />
+      <input type="text" id="searchBox" placeholder="Search DSO or Agent Wallet..." onkeyup="renderTable()" />
+      <button class="btn" onclick="loadLive()">🔴 Live Today</button>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card"><small>Active / Total DSOs</small><h3 id="kpiDsos">0 / 0</h3></div>
+      <div class="kpi-card"><small>Total Distance Covered</small><h3 id="kpiKm">0 KM</h3></div>
+      <div class="kpi-card"><small>Unique Shops Visited</small><h3 id="kpiShops">0</h3></div>
+      <div class="kpi-card"><small>Total DSO Events</small><h3 id="kpiEvents">0</h3></div>
+    </div>
+
+    <div id="map"></div>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('daily', this)">DSO Daily Summary</button>
+      <button class="tab-btn" onclick="switchTab('hourly', this)">RA Hourly & Route Report</button>
+      <button class="tab-btn" onclick="switchTab('agents', this)">All Agents Summary</button>
+    </div>
+
+    <div class="table-wrap"><table id="dataTable"></table></div>
   </div>
+  <script>
+    let currentData = null;
+    let activeTab = 'daily';
+    let map = L.map('map').setView([23.6238, 90.5000], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    let markersLayer = L.layerGroup().addTo(map);
 
-  <!-- DSO Wallet Select করার ঘর -->
-  <div class="box">
-    <div class="box-title">🔍 DSO ওয়ালেট নির্বাচন করুন</div>
-    <select id="dso-selector" onchange="filterOrZoomDso()">
-      <option value="ALL">সকল DSO (৩১ জন)</option>
-    </select>
-  </div>
-
-  <div id="dso-list">লোড হচ্ছে...</div>
-</div>
-
-<div id="map"></div>
-
-<script>
-  const today = new Date().toISOString().split('T')[0];
-  document.getElementById('start-date').value = today;
-  document.getElementById('end-date').value = today;
-
-  let map = null;
-  let markers = {};
-  let allDsosData = [];
-
-  function initApp() {
-    if (typeof L !== 'undefined') {
-      // সোনারগাঁও, নারায়ণগঞ্জ সেন্টার করে ম্যাপ চালু
-      map = L.map('map').setView([23.65, 90.60], 13);
-      const tileUrl = "https" + "://tile.openstreetmap" + ".org/{z}/{x}/{y}.png";
-      L.tileLayer(tileUrl, {
-        maxZoom: 19,
-        attribution: '© OpenStreetMap'
-      }).addTo(map);
-    }
-    loadLiveMap();
-    setInterval(loadLiveMap, 30000);
-  }
-
-  async function loadLiveMap() {
-    try {
-      const res = await fetch(`data/live_today.json?t=${Date.now()}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      allDsosData = data.dsos || [];
-
-      document.getElementById('cur-date').innerText = data.date || '-';
-      document.getElementById('last-upd').innerText = data.last_updated || '-';
-
-      const selector = document.getElementById('dso-selector');
-      if (selector.options.length === 1 && allDsosData.length > 0) {
-        allDsosData.forEach(d => {
-          const opt = document.createElement('option');
-          opt.value = d.wallet;
-          opt.innerText = `${d.wallet} (${d.status})`;
-          selector.appendChild(opt);
-        });
-      }
-
-      renderDsoListAndMarkers();
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
-  function renderDsoListAndMarkers() {
-    const selectedWallet = document.getElementById('dso-selector').value;
-    const listDiv = document.getElementById('dso-list');
-    listDiv.innerHTML = '';
-
-    allDsosData.forEach(dso => {
-      if (selectedWallet !== 'ALL' && dso.wallet !== selectedWallet) return;
-
-      const isActive = dso.status === 'Active';
-      const isExpired = dso.status === 'Token Expired';
-
-      const card = document.createElement('div');
-      card.className = 'dso-card ' + (isActive ? 'active' : (isExpired ? 'expired' : ''));
-      card.innerHTML = `
-        <div class="wallet">${dso.wallet}</div>
-        <div class="time">${isActive ? 'সর্বশেষ: ' + dso.time : 'স্ট্যাটাস: ' + dso.status}</div>
-      `;
-
-      if (isActive && dso.lat && dso.lng && map) {
-        card.onclick = () => {
-          map.setView([dso.lat, dso.lng], 16);
-          if (markers[dso.wallet]) markers[dso.wallet].openPopup();
-        };
-
-        if (markers[dso.wallet]) {
-          markers[dso.wallet].setLatLng([dso.lat, dso.lng]);
-          markers[dso.wallet].setPopupContent(`<b>DSO: ${dso.wallet}</b><br>সময়: ${dso.time}`);
-        } else {
-          markers[dso.wallet] = L.marker([dso.lat, dso.lng]).addTo(map)
-            .bindPopup(`<b>DSO: ${dso.wallet}</b><br>সময়: ${dso.time}`);
-        }
-      }
-      listDiv.appendChild(card);
-    });
-  }
-
-  function filterOrZoomDso() {
-    const selectedWallet = document.getElementById('dso-selector').value;
-    renderDsoListAndMarkers();
-
-    if (selectedWallet !== 'ALL' && map) {
-      const target = allDsosData.find(d => d.wallet === selectedWallet);
-      if (target && target.status === 'Active' && target.lat && target.lng) {
-        map.setView([target.lat, target.lng], 16);
-        if (markers[target.wallet]) markers[target.wallet].openPopup();
-      }
-    }
-  }
-
-  async function downloadExcelRange() {
-    const startStr = document.getElementById('start-date').value;
-    const endStr = document.getElementById('end-date').value;
-    const selectedWallet = document.getElementById('dso-selector').value;
-
-    if (!startStr || !endStr) return alert("শুরুর এবং শেষের তারিখ নির্বাচন করুন।");
-
-    const btn = document.getElementById('dl-btn');
-    btn.innerText = "⏳ সব দিনের ডেটা সংগ্রহ হচ্ছে...";
-    btn.disabled = true;
-
-    let current = new Date(startStr);
-    const end = new Date(endStr);
-    let combinedRows = [];
-
-    while (current <= end) {
-      const dateStr = current.toISOString().split('T')[0];
+    async function loadLive() {
       try {
-        const res = await fetch(`data/history/${dateStr}.json?t=${Date.now()}`);
-        if (res.ok) {
-          let dayRows = await res.json();
-          if (selectedWallet !== 'ALL') {
-            dayRows = dayRows.filter(r => r.DSO_Wallet === selectedWallet);
-          }
-          combinedRows = combinedRows.concat(dayRows);
+        const res = await fetch('data/live_today.json?v=' + Date.now());
+        currentData = await res.json();
+        document.getElementById('datePicker').value = currentData.date;
+        updateUI();
+      } catch (e) {
+        document.getElementById('lastUpdated').textContent = 'Waiting for first GitHub Actions sync...';
+      }
+    }
+
+    async function loadHistoryDate(dt) {
+      try {
+        const res = await fetch(`data/history/${dt}.json?v=` + Date.now());
+        if (!res.ok) return alert('No archived data found for ' + dt);
+        currentData = await res.json();
+        updateUI();
+      } catch (e) {
+        alert('Error loading date data');
+      }
+    }
+
+    function updateUI() {
+      if (!currentData) return;
+      document.getElementById('dhTitle').textContent = `${currentData.dh_name} (${currentData.area})`;
+      document.getElementById('lastUpdated').textContent = `Date: ${currentData.date} | Last Synced: ${currentData.updated_at_bst}`;
+
+      const dsos = currentData.daily_summary || [];
+      const activeCount = dsos.filter(d => d.Status === 'Active').length;
+      const totalKm = dsos.reduce((acc, d) => acc + (d['Total Distance (KM)'] || 0), 0);
+      const visitedShops = (currentData.all_agents_summary || []).filter(a => a['Visit Status'] === 'Visited').length;
+      const totalEvents = dsos.reduce((acc, d) => acc + (d['Total Events'] || 0), 0);
+
+      document.getElementById('kpiDsos').textContent = `${activeCount} / ${dsos.length}`;
+      document.getElementById('kpiKm').textContent = `${totalKm.toFixed(2)} KM`;
+      document.getElementById('kpiShops').textContent = visitedShops;
+      document.getElementById('kpiEvents').textContent = totalEvents;
+
+      markersLayer.clearLayers();
+      const bounds = [];
+      dsos.forEach(d => {
+        if (d['Last Lat'] && d['Last Lon']) {
+          const latLng = [d['Last Lat'], d['Last Lon']];
+          bounds.push(latLng);
+          L.marker(latLng)
+            .bindPopup(`<b>DSO: ${d['RA / DSO Wallet']}</b><br>Dist: ${d['Total Distance (KM)']} KM<br>Last Seen: ${d['Last Active']}`)
+            .addTo(markersLayer);
         }
-      } catch (e) {}
-      current.setDate(current.getDate() + 1);
+      });
+      if (bounds.length) map.fitBounds(bounds, { padding: [30, 30] });
+
+      renderTable();
     }
 
-    btn.innerText = "📥 Excel ফাইল ডাউনলোড করুন (.xlsx)";
-    btn.disabled = false;
-
-    if (combinedRows.length === 0) {
-      return alert("নির্বাচিত তারিখ বা DSO-এর জন্য কোনো ডেটা পাওয়া যায়নি!");
+    function switchTab(tab, btn) {
+      activeTab = tab;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderTable();
     }
 
-    if (typeof XLSX !== 'undefined') {
-      const worksheet = XLSX.utils.json_to_sheet(combinedRows);
-      const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, worksheet, "DSO_Report");
-      XLSX.writeFile(workbook, `DSO_Tracking_${startStr}_to_${endStr}.xlsx`);
-    } else {
-      alert("Excel লাইব্রেরি লোড হয়নি, পেজটি রিফ্রেশ করে আবার চেষ্টা করুন।");
-    }
-  }
+    function renderTable() {
+      if (!currentData) return;
+      const q = document.getElementById('searchBox').value.toLowerCase();
+      let rows = [];
+      if (activeTab === 'daily') rows = currentData.daily_summary || [];
+      else if (activeTab === 'hourly') rows = currentData.hourly_report || [];
+      else rows = currentData.all_agents_summary || [];
 
-  window.onload = initApp;
-</script>
+      const filtered = rows.filter(r => JSON.stringify(r).toLowerCase().includes(q));
+      const tbl = document.getElementById('dataTable');
+      if (!filtered.length) { tbl.innerHTML = '<tr><td>No records found</td></tr>'; return; }
+
+      const cols = Object.keys(filtered[0]).filter(c => !['Last Lat', 'Last Lon', 'Latitude', 'Longitude'].includes(c));
+      let html = '<thead><tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr></thead><tbody>';
+      filtered.forEach(r => {
+        html += '<tr>' + cols.map(c => {
+          let val = r[c];
+          if (val === 'Working In Route' || val === 'Visited' || val === 'Active') val = `<span class="badge-ok">${val}</span>`;
+          else if (val === 'Idle In Route' || val === 'Not Visited' || val === 'Offline') val = `<span class="badge-warn">${val}</span>`;
+          return `<td>${val}</td>`;
+        }).join('') + '</tr>';
+      });
+      html += '</tbody>';
+      tbl.innerHTML = html;
+    }
+
+    function exportToExcel() {
+      if (!currentData) return;
+      const wb = XLSX.utils.book_new();
+      if (currentData.daily_summary?.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(currentData.daily_summary), 'DSO_Daily_Summary');
+      if (currentData.hourly_report?.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(currentData.hourly_report), 'RA_Hourly_Report');
+      if (currentData.all_agents_summary?.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(currentData.all_agents_summary), 'All_Agents_Summary');
+      XLSX.writeFile(wb, `bKash_DSO_Report_${currentData.date}.xlsx`);
+    }
+
+    loadLive();
+  </script>
 </body>
 </html>
