@@ -1,21 +1,18 @@
-name: Live DSO Location Tracker
+name: Auto Track bKash DSOs
 
 on:
-  push:
-    paths:
-      - 'config.json'
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/30 2-15 * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  fetch-locations:
+  update-tracking:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Python
@@ -23,15 +20,18 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install Dependencies
-        run: pip install requests geopy
+      - name: Install dependencies
+        run: pip install requests
 
-      - name: Run Tracker Script
+      - name: Run fetcher script
+        env:
+          BKASH_REFRESH_TOKEN: ${{ secrets.BKASH_REFRESH_TOKEN }}
+          BKASH_ACCESS_TOKEN: ${{ secrets.BKASH_ACCESS_TOKEN }}
         run: python fetcher.py
 
-      - name: Commit and Push Updated Data
+      - name: Commit and push updated data
         run: |
-          git config --global user.name "GitHub Action Bot"
-          git config --global user.email "action@github.com"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@https://github.com"
           git add data/
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update DSO tracking data" && git push)
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto update DSO tracking data" && git push)
