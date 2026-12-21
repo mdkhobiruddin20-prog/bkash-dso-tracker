@@ -5,9 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>bKash DSO Live Tracker Dashboard</title>
   <script>
-    document.write('<link rel="stylesheet" href="https://' + 'https://unpkg.com" />');
-    document.write('<script src="https://' + 'https://unpkg.com"><\/script>');
-    document.write('<script src="https://' + 'https://sheetjs.com"><\/script>');
+    var u1 = "https://" + "https://unpkg.com" + "leaflet@1.9.4/dist/leaflet.css";
+    var u2 = "https://" + "https://unpkg.com" + "leaflet@1.9.4/dist/leaflet.js";
+    var u3 = "https://" + "https://sheetjs.com" + "xlsx-0.20.3/package/dist/xlsx.full.min.js";
+    document.write('<link rel="stylesheet" href="' + u1 + '" />');
+    document.write('<script src="' + u2 + '"><\/script>');
+    document.write('<script src="' + u3 + '"><\/script>');
   </script>
   <style>
     * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
