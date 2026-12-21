@@ -3,41 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>bKash DSO Live Tracker & Analytics Dashboard</title>
+  <title>bKash DSO Live Tracker Dashboard</title>
   <link rel="stylesheet" href="https://unpkg.com" />
   <script src="https://unpkg.com"></script>
   <script src="https://sheetjs.com"></script>
   <style>
-    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
     body { background: #140810; color: #f8e8f0; margin: 0; padding: 20px; }
     .container { max-width: 1200px; margin: auto; }
-    .header {
-      background: #E2136E; padding: 16px 22px; border-radius: 10px;
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
-    }
+    .header { background: #E2136E; padding: 16px 22px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
     .header h2 { margin: 0; color: #fff; font-size: 20px; }
     .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 16px 0; }
-    input[type="date"], select, input[type="text"] {
-      background: #210e1a; border: 1px solid #6b244b; color: #fff; padding: 8px 12px; border-radius: 6px;
-    }
-    .btn {
-      background: #E2136E; color: #fff; border: none; padding: 9px 18px;
-      border-radius: 6px; font-weight: bold; cursor: pointer;
-    }
-    .btn:hover { background: #c10f5c; }
+    input[type="date"], input[type="text"] { background: #210e1a; border: 1px solid #6b244b; color: #fff; padding: 8px 12px; border-radius: 6px; }
+    .btn { background: #E2136E; color: #fff; border: none; padding: 9px 18px; border-radius: 6px; font-weight: bold; cursor: pointer; }
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 18px; }
-    .kpi-card {
-      background: #210e1a; border: 1px solid #4a1c36; border-left: 4px solid #E2136E;
-      padding: 15px; border-radius: 8px;
-    }
+    .kpi-card { background: #210e1a; border: 1px solid #4a1c36; border-left: 4px solid #E2136E; padding: 15px; border-radius: 8px; }
     .kpi-card small { color: #e2b6cb; font-size: 12px; }
     .kpi-card h3 { margin: 6px 0 0; font-size: 22px; color: #ff85b3; }
     #map { height: 340px; border-radius: 10px; border: 2px solid #4a1c36; margin-bottom: 18px; }
     .tabs { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
-    .tab-btn {
-      background: #26101d; color: #ffd1e3; border: 1px solid #4a1c36;
-      padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold;
-    }
+    .tab-btn { background: #26101d; color: #ffd1e3; border: 1px solid #4a1c36; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; }
     .tab-btn.active { background: #E2136E; color: #fff; border-color: #E2136E; }
     .table-wrap { overflow-x: auto; background: #210e1a; border-radius: 8px; border: 1px solid #4a1c36; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -80,6 +65,7 @@
 
     <div class="table-wrap"><table id="dataTable"></table></div>
   </div>
+
   <script>
     let currentData = null;
     let activeTab = 'daily';
@@ -94,14 +80,14 @@
         document.getElementById('datePicker').value = currentData.date;
         updateUI();
       } catch (e) {
-        document.getElementById('lastUpdated').textContent = 'Waiting for first GitHub Actions sync...';
+        document.getElementById('lastUpdated').textContent = 'Waiting for GitHub Actions sync...';
       }
     }
 
     async function loadHistoryDate(dt) {
       try {
         const res = await fetch(`data/history/${dt}.json?v=` + Date.now());
-        if (!res.ok) return alert('No archived data found for ' + dt);
+        if (!res.ok) return alert('No data found for ' + dt);
         currentData = await res.json();
         updateUI();
       } catch (e) {
@@ -151,10 +137,9 @@
     function renderTable() {
       if (!currentData) return;
       const q = document.getElementById('searchBox').value.toLowerCase();
-      let rows = [];
-      if (activeTab === 'daily') rows = currentData.daily_summary || [];
-      else if (activeTab === 'hourly') rows = currentData.hourly_report || [];
-      else rows = currentData.all_agents_summary || [];
+      let rows = activeTab === 'daily' ? (currentData.daily_summary || []) :
+                 activeTab === 'hourly' ? (currentData.hourly_report || []) :
+                 (currentData.all_agents_summary || []);
 
       const filtered = rows.filter(r => JSON.stringify(r).toLowerCase().includes(q));
       const tbl = document.getElementById('dataTable');
@@ -170,8 +155,7 @@
           return `<td>${val}</td>`;
         }).join('') + '</tr>';
       });
-      html += '</tbody>';
-      tbl.innerHTML = html;
+      tbl.innerHTML = html + '</tbody>';
     }
 
     function exportToExcel() {
